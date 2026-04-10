@@ -138,6 +138,17 @@ func (s *Service) Generate(ctx context.Context, input GenerateInput) (*GenerateO
 	}, nil
 }
 
+func (s *Service) PingLLM(ctx context.Context) error {
+	pinger, ok := s.generator.(interface {
+		Ping(context.Context) error
+	})
+	if !ok {
+		return nil
+	}
+
+	return pinger.Ping(ctx)
+}
+
 func buildClarificationQuestion(prompt string) string {
 	if prompt == "" {
 		return "Что должен делать Lua-скрипт: какие входы, какой ожидаемый результат и в какой среде он будет запускаться?"

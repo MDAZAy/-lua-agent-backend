@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -11,13 +13,18 @@ import (
 	"lua-agent/backend/internal/storage"
 )
 
+type agentService interface {
+	Generate(ctx context.Context, input agent.GenerateInput) (*agent.GenerateOutput, error)
+	PingLLM(ctx context.Context) error
+}
+
 type Router struct {
-	agent  *agent.Service
+	agent  agentService
 	repo   storage.Repository
 	logger *slog.Logger
 }
 
-func NewRouter(agentService *agent.Service, repo storage.Repository, logger *slog.Logger) http.Handler {
+func NewRouter(agentService agentService, repo storage.Repository, logger *slog.Logger) http.Handler {
 	router := &Router{
 		agent:  agentService,
 		repo:   repo,
@@ -29,11 +36,45 @@ func NewRouter(agentService *agent.Service, repo storage.Repository, logger *slo
 	mux.HandleFunc("POST /generate", router.handleGenerate)
 	mux.HandleFunc("GET /history", router.handleHistory)
 	mux.HandleFunc("GET /stats", router.handleStats)
+	if _, err := os.Stat("web/index.html"); err == nil {
+		mux.Handle("/", http.FileServer(http.Dir("web")))
+	}
 	return router.withLogging(mux)
 }
 
 func (r *Router) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	components := map[string]map[string]string{
+		"storage": {"status": "ok"},
+		"ollama":  {"status": "ok"},
+	}
+	statusCode := http.StatusOK
+	overall := "ok"
+
+	if err := r.repo.Ping(ctx); err != nil {
+		components["storage"] = map[string]string{
+			"status": "error",
+			"error":  err.Error(),
+		}
+		overall = "degraded"
+		statusCode = http.StatusServiceUnavailable
+	}
+
+	if err := r.agent.PingLLM(ctx); err != nil {
+		components["ollama"] = map[string]string{
+			"status": "error",
+			"error":  err.Error(),
+		}
+		overall = "degraded"
+		statusCode = http.StatusServiceUnavailable
+	}
+
+	writeJSON(w, statusCode, map[string]any{
+		"status":     overall,
+		"components": components,
+	})
 }
 
 func (r *Router) handleGenerate(w http.ResponseWriter, req *http.Request) {

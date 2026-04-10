@@ -1,7 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 
 ALTER TABLE histories
-ADD COLUMN IF NOT EXISTS embedding vector(768);
+ADD COLUMN IF NOT EXISTS embedding vector(128);
 
 CREATE INDEX IF NOT EXISTS idx_histories_embedding
 ON histories

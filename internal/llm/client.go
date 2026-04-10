@@ -133,6 +133,25 @@ func (c *Client) Generate(ctx context.Context, input GenerateInput) (*GenerateOu
 	}, nil
 }
 
+func (c *Client) Ping(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+"/api/tags", nil)
+	if err != nil {
+		return fmt.Errorf("build ollama ping request: %w", err)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("call ollama ping: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		return fmt.Errorf("ollama ping returned status %s", resp.Status)
+	}
+
+	return nil
+}
+
 func fallbackInt(value int, fallback int) int {
 	if value > 0 {
 		return value
