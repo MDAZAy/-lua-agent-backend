@@ -1,11 +1,41 @@
 # Lua Agent Backend
 
-Отдельный backend-репозиторий для локального AI-агента, который генерирует Lua-код без внешних LLM API.
+Backend-часть локального AI-агента для генерации Lua-кода без внешних LLM API.
 
-## Что внутри
+## Соответствие ТЗ
 
-- `internal/storage` — слой хранения истории генераций и статистики в PostgreSQL
-- `migrations` — SQL-миграции для `sessions` и `histories`
+- Локальная open-source модель через Ollama
+- Без внешних AI-вендоров в runtime
+- Генерация Lua-кода по естественному языку
+- Проверка результата через validator pipeline
+- Одна итерация self-correction при неуспешной валидации
+- История генераций и статистика в PostgreSQL
+
+## Рекомендуемая модель
+
+Для демо-контуров под ограничение `8 GB VRAM`:
+
+```bash
+ollama pull qwen2.5-coder:7b
+```
+
+Параметры запуска зафиксированы в `config/config.yaml`:
+
+- `num_ctx=4096`
+- `num_predict=256`
+- `batch=1`
+- `parallel=1`
+
+## Структура
+
+- `cmd/agent` — HTTP сервер и graceful shutdown
+- `config/config.yaml` — конфиг сервиса
+- `internal/api` — `POST /generate`, `GET /history`, `GET /stats`, `GET /health`
+- `internal/agent` — plan -> generate -> validate -> correct
+- `internal/llm` — клиенты к Ollama и embed API
+- `internal/storage` — PostgreSQL storage layer
+- `internal/validator` — syntax, security, MWS, sandbox, pipeline
+- `migrations` — SQL миграции
 - `docs/lua-agent-local-llm-task.md` — исходное ТЗ
 
 ## Быстрый старт
@@ -14,20 +44,24 @@
 cd lua-agent-backend
 go mod tidy
 go test ./...
+go run ./cmd/agent
 ```
 
-## Текущий статус
+## API
 
-Сейчас в репозитории реализован storage-слой:
+### `POST /generate`
 
-- `Save`
-- `GetRecentSuccess`
-- `GetStats`
+```json
+{
+  "session_id": "optional-session-id",
+  "prompt": "Напиши Lua-скрипт, который суммирует массив чисел"
+}
+```
 
-Следующие слои для разработки:
+### `GET /history?limit=10`
 
-- `internal/validator`
-- `internal/llm`
-- `internal/agent`
-- `internal/api`
-- `cmd/agent`
+Возвращает последние успешные генерации.
+
+### `GET /stats`
+
+Возвращает агрегированную статистику по генерациям.
